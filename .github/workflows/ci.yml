@@ -1,0 +1,45 @@
+name: Core checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}-${{ inputs.revision || github.sha }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [unit, desktop, iphone, galaxy, lighthouse]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit
+      - if: matrix.check == 'unit'
+        run: |
+          npm test
+          npm run typecheck
+      - if: matrix.check != 'unit'
+        run: npx --no-install playwright install --with-deps ${{ matrix.check == 'iphone' && 'webkit' || 'chromium' }}
+      - if: matrix.check == 'lighthouse'
+        run: node ci/performance.mjs
+      - if: contains(fromJSON('["desktop","iphone","galaxy"]'), matrix.check)
+        run: node ci/site.mjs ${{ matrix.check }}
